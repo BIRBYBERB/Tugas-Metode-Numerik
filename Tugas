@@ -1,0 +1,170 @@
+import math
+import numpy as np
+
+
+x0, y0 = 1.5, 3.5
+tol = 1e-6
+maxit = 200
+
+
+def g1A(x,y):
+    disc = y*y + 40.0
+    return (-y + math.sqrt(disc)) / 2.0
+
+
+def g1B(x,y):
+    disc = y*y + 40.0
+    return (-y - math.sqrt(disc)) / 2.0
+
+
+def g2A(x,y):
+    inner = 1.0 + 684.0 * x
+    if inner < 0 or abs(x) < 1e-14:
+        return float('nan')
+    return (-1.0 + math.sqrt(inner)) / (6.0 * x)
+
+
+def g2B(x,y):
+    inner = 1.0 + 684.0 * x
+    if inner < 0 or abs(x) < 1e-14:
+        return float('nan')
+    return (-1.0 - math.sqrt(inner)) / (6.0 * x)
+
+
+NIM_last2 = 83    
+NIMx = NIM_last2 % 4
+
+
+if NIMx == 0:
+    g1, g2 = g1A, g2A
+elif NIMx == 1:
+    g1, g2 = g1A, g2B
+elif NIMx == 2:
+    g1, g2 = g2A, g1B
+elif NIMx == 3:
+    g1, g2 = g1B, g2B
+
+def f(xy):
+    x, y = xy
+    return np.array([x*x + x*y - 10.0,
+                     y + 3.0*x*y*y - 57.0])
+
+# --- Jacobi ---
+jac_iters = []
+x, y = x0, y0
+for k in range(1, maxit+1):
+    x_new = g1(x,y)
+    y_new = g2(x,y)
+    diff = max(abs(x_new-x), abs(y_new-y))
+    jac_iters.append((k, x, y, x_new, y_new))
+    if diff < tol:
+        x, y = x_new, y_new
+        break
+    x, y = x_new, y_new
+
+
+# --- Gauss-Seidel ---
+gs_iters = []
+x, y = x0, y0
+for k in range(1, maxit+1):
+    x_new = g1(x,y)
+    y_new = g2(x_new,y)
+    diff = max(abs(x_new-x), abs(y_new-y))
+    gs_iters.append((k, x, y, x_new, y_new))
+    if diff < tol:
+        x, y = x_new, y_new
+        break
+    x, y = x_new, y_new
+
+
+# --- Newton-Raphson ---
+def jacobian(x,y):
+    return np.array([[2.0*x + y, x],
+                     [3.0*y*y, 1.0 + 6.0*x*y]])
+
+
+nr_iters = []
+xy = np.array([x0,y0], dtype=float)
+for k in range(1, maxit+1):
+    Fx = f(xy)
+    J = jacobian(xy[0], xy[1])
+    try:
+        delta = np.linalg.solve(J, -Fx)
+    except np.linalg.LinAlgError:
+        break
+    xy_new = xy + delta
+    nr_iters.append((k, xy[0], xy[1], xy_new[0], xy_new[1]))
+    if np.linalg.norm(delta, ord=np.inf) < tol:
+        xy = xy_new
+        break
+    xy = xy_new
+
+
+# --- Broyden ---
+broy_iters = []
+xy = np.array([x0,y0], dtype=float)
+B = jacobian(xy[0], xy[1])
+try:
+    Binv = np.linalg.inv(B)
+except np.linalg.LinAlgError:
+    Binv = np.eye(2)
+
+
+for k in range(1, maxit+1):
+    Fx = f(xy)
+    delta = - Binv.dot(Fx)
+    xy_new = xy + delta
+    broy_iters.append((k, xy[0], xy[1], xy_new[0], xy_new[1]))
+    if np.linalg.norm(delta, ord=np.inf) < tol:
+        xy = xy_new
+        break
+    s = (xy_new - xy).reshape(2,1)
+    yvec = (f(xy_new) - Fx).reshape(2,1)
+    if abs(float(s.T.dot(s))) < 1e-16:
+        break
+    Binv = Binv + (s - Binv.dot(yvec)).dot(s.T.dot(Binv)) / (s.T.dot(Binv).dot(yvec))
+    xy = xy_new
+
+
+def method_summary(name, iters):
+    if not iters:
+        print(f"{name}: No iteration.\n")
+        return
+    last = iters[-1]
+    print(f"=== {name} ===")
+    print(f"Iterasi: {len(iters)}")
+    print(f"x ≈ {last[3]:.8f}, y ≈ {last[4]:.8f}\n")
+
+
+method_summary("Jacobi", jac_iters)
+method_summary("Gauss-Seidel", gs_iters)
+method_summary("Newton-Raphson", nr_iters)
+method_summary("Broyden", broy_iters)
+
+
+# --- Print Iteration Tables ---
+def print_iterations(name, iters):
+    print(f"--- Iterasi {name} ---")
+    if len(iters) == 0:
+        print("Tidak ada data.\n")
+        return
+
+
+    print("No | x | y | deltaX | deltaY")
+    print("-" * 45)
+
+
+    max_rows = min(len(iters), 10)  # Maksimal 10 iterasi
+    for row in iters[:max_rows]:
+        print("{:3d} | {:8.5f} | {:8.5f} | {:8.5f} | {:8.5f}".format(*row))
+
+
+    print() 
+
+print_iterations("Jacobi", jac_iters)
+print_iterations("Gauss-Seidel", gs_iters)
+print_iterations("Newton-Raphson", nr_iters)
+print_iterations("Broyden", broy_iters)
+
+
+
